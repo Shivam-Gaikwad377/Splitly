@@ -34,7 +34,7 @@ export function AuthProvider({
     const [isInitializing, setIsInitializing] = useState(true);
     const [accessToken, setAccessToken] = useState<string | null>(null);
     const [user, setUser] = useState<AuthUser | null>(null);
-
+    const sessionGenerationRef = useRef(0) // generation number to check whether the login change too even if the token changed   
     // Keep the current token available to asynchronous handlers without waiting for another React render.
     const accessTokenRef = useRef<string | null>(null);
 
@@ -47,6 +47,7 @@ export function AuthProvider({
     );
 
     const clearSession = useCallback(() => {
+        sessionGenerationRef.current += 1
         storeAccessToken(null);
         setUser(null);
         setIsInitializing(false);
@@ -70,7 +71,7 @@ export function AuthProvider({
     const signIn = useCallback(
         async (credentials: LoginCredentials): Promise<void> => {
             const result = await login(credentials);
-
+            sessionGenerationRef.current += 1
             storeAccessToken(result.accessToken);
             setUser(result.user);
             setIsInitializing(false);
@@ -101,14 +102,16 @@ export function AuthProvider({
         const unregisterAuthHandlers =
             registerAuthSessionHandlers({
                 getAccessToken: () => accessTokenRef.current,
-
+                getSessionGeneration: () => sessionGenerationRef.current,
                 refreshAccessToken: async () => {
+                    const generation = sessionGenerationRef.current;
                     const newToken = await requestNewAccessToken();
 
-                    if (!cancelled) {
-                        storeAccessToken(newToken);
+                    if (cancelled || generation !== sessionGenerationRef.current) {
+                        throw new Error("The login changed while refreshing the session.");
                     }
 
+                    storeAccessToken(newToken);
                     return newToken;
                 },
 

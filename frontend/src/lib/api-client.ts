@@ -21,10 +21,12 @@ interface AuthSessionHandlers {
   getAccessToken: () => string | null;
   refreshAccessToken: () => Promise<string>;
   clearSession: () => void;
+  getSessionGeneration: () => number;
 }
 
 type RetriableRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
+  _sessionGeneration?: number;
 };
 
 let authSessionHandlers: AuthSessionHandlers | null = null;
@@ -33,7 +35,28 @@ export function registerAuthSessionHandlers(
   handlers: AuthSessionHandlers,
 ): () => void {
   authSessionHandlers = handlers;
+  const requestInterceptorId = apiClient.interceptors.request.use(
+    (config: RetriableRequestConfig) => {
+      const authorization = config.headers.get("Authorization");
 
+      if (
+        typeof authorization === "string" &&
+        authorization.startsWith("Bearer ")
+      ) {
+        const generation = handlers.getSessionGeneration();
+
+        if (config._sessionGeneration === undefined) {
+          config._sessionGeneration = generation;
+        } else if (config._sessionGeneration !== generation) {
+          throw new Error("The login changed before the request was sent.");
+        }
+      }
+
+      return config;
+    },
+    (error: unknown) => { throw error; },
+    { synchronous: true },
+  );
   const interceptorId = apiClient.interceptors.response.use(
     (response) => response,
 
@@ -53,6 +76,13 @@ export function registerAuthSessionHandlers(
       ) {
         throw error;
       }
+      const isCurrentSession = () =>
+        authSessionHandlers === handlers &&
+        requestConfig._sessionGeneration === handlers?.getSessionGeneration();
+
+      if (!isCurrentSession()) {
+        throw error;
+      }
 
       // A refreshed request was rejected as well.
       if (requestConfig._retry) {
@@ -70,11 +100,7 @@ export function registerAuthSessionHandlers(
         throw error;
       }
 
-      const handlers = authSessionHandlers;
 
-      if (!handlers) {
-        throw error;
-      }
 
       requestConfig._retry = true;
 
@@ -90,8 +116,14 @@ export function registerAuthSessionHandlers(
             ? latestToken
             : await handlers.refreshAccessToken();
       } catch (refreshError) {
-        handlers.clearSession();
+        if (isCurrentSession()) {
+          handlers.clearSession();
+        }
         throw refreshError;
+      }
+
+      if (!isCurrentSession()) {
+        throw error;
       }
 
       requestConfig.headers = AxiosHeaders.from(
@@ -115,6 +147,7 @@ export function registerAuthSessionHandlers(
       authSessionHandlers = null;
     }
 
+    apiClient.interceptors.request.eject(requestInterceptorId);
     apiClient.interceptors.response.eject(interceptorId);
   };
 }
