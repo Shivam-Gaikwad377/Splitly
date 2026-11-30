@@ -1,3 +1,4 @@
+
 import { createContext } from "react";
 
 import type {
@@ -10,8 +11,14 @@ export interface AuthContextValue {
     user: AuthUser | null;
     isAuthenticated: boolean;
     isInitializing: boolean;
+
     signIn: (credentials: LoginCredentials) => Promise<void>;
     signOut: () => Promise<void>;
+    //synchronize the auth state after successful update
+    updateUser: (user: AuthUser) => void;
+
+    //clear the session without calling the logout endpoint 
+    clearSession: () => void;
 }
 
 export const AuthContext =
