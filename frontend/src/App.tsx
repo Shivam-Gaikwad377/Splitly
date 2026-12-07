@@ -10,6 +10,7 @@ import { RegisterPage } from "@/features/auth/pages/registration-page";
 import { EmailVerificationPage } from "@/features/auth/pages/verify-email-page";
 import { ForgotPasswordPage } from "./features/auth/pages/forgot-password-page";
 import { ResetPasswordPage } from "./features/auth/pages/reset-password-page";
+import { ProfilePage } from "@/features/users/pages/profile-page";
 function AuthLoadingScreen() {
   return (
     <main
@@ -142,6 +143,7 @@ export default function App() {
             />
           }
         />
+        <Route path="profile" element={<ProfilePage />} />
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

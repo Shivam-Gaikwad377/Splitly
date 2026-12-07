@@ -35,6 +35,8 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+      - name: Run frontend tests
+        run: npm run test:run
   integration-test:
     runs-on: ubuntu-latest
     defaults:

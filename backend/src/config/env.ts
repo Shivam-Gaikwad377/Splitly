@@ -42,6 +42,7 @@ export const env = {
     name: requireEnv("DB_NAME"),
     user: requireEnv("DB_USER"),
     password: requireEnv("DB_PASSWORD"),
+    sslCa: process.env.DB_SSL_CA,
   },
 
   jwt: {
