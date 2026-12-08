@@ -60,7 +60,7 @@ function NotFoundPage() {
       </p>
 
       <Link
-        to="/design-system"
+        to="/"
         className="inline-flex rounded-md text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
       >
         Return to the design system
@@ -75,7 +75,7 @@ export default function App() {
       {/* Temporary entry point until authentication is implemented. */}
       <Route
         path="/"
-        element={<Navigate to="/design-system" replace />}
+        element={<Navigate to="/dashboard" replace />}
       />
 
       <Route

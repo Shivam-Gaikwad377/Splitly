@@ -149,4 +149,30 @@ describe("PATCH /api/v1/users/me", () => {
         const token = await login(request.agent(app));
         expect((await readProfile(token)).name).toBe(ORIGINAL_NAME);
     });
+    it("updates the profile modification timestamp", async () => {
+        await pool.query(
+            `UPDATE users
+         SET updated_at = NOW() - INTERVAL '1 day'
+         WHERE id = $1`,
+            [userId],
+        );
+
+        const token = await login(request.agent(app));
+
+        const response = await request(app)
+            .patch(PROFILE_PATH)
+            .set("Authorization", `Bearer ${token}`)
+            .send({ name: "Updated Name" });
+
+        expect(response.status).toBe(200);
+
+        const result = await pool.query<{ updated: boolean }>(
+            `SELECT updated_at > NOW() - INTERVAL '1 minute' AS updated
+         FROM users
+         WHERE id = $1`,
+            [userId],
+        );
+
+        expect(result.rows[0]?.updated).toBe(true);
+    });
 });

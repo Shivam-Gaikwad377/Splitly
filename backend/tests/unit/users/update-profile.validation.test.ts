@@ -27,4 +27,5 @@ describe("updateProfileSchema", () => {
     ])("rejects %s", (_description, input) => {
         expect(updateProfileSchema.safeParse(input).success).toBe(false);
     });
+
 });
