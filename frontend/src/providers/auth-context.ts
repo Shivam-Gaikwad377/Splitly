@@ -19,6 +19,7 @@ export interface AuthContextValue {
 
     //clear the session without calling the logout endpoint 
     clearSession: () => void;
+    getSessionGeneration: () => number;
 }
 
 export const AuthContext =

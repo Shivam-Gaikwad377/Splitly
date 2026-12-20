@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthUser } from "../../src/features/auth/auth-api";
-import { deleteMyAccount, getMyProfile, updateMyProfile } from "../../src/features/users/users-api";
+import { confirmEmailChange, deleteMyAccount, getMyProfile, requestEmailChange, updateMyProfile } from "../../src/features/users/users-api";
 
 const api = vi.hoisted(() => ({
     get: vi.fn(),
     patch: vi.fn(),
     delete: vi.fn(),
+    post: vi.fn(),
 }));
 
 vi.mock("@/lib/api-client", () => ({ apiClient: api }));
@@ -65,5 +66,49 @@ describe("users API", () => {
         const error = new Error("Deletion failed");
         api.delete.mockRejectedValue(error);
         await expect(deleteMyAccount(token)).rejects.toBe(error);
+    });
+});
+
+describe("email change API", () => {
+    const requestId = "d9e72963-8726-4e06-a9ab-01864b6a50ac";
+
+    it("posts the exact normalized request body and returns the challenge", async () => {
+        const challenge = { requestId, expiresIn: 598 };
+        api.post.mockResolvedValue({ status: 202, data: { success: true, data: challenge } });
+        await expect(requestEmailChange(token, {
+            newEmail: "new@example.com",
+            currentPassword: "  Case Sensitive  ",
+        })).resolves.toEqual(challenge);
+        expect(api.post).toHaveBeenCalledExactlyOnceWith("/users/me/email-change", {
+            newEmail: "new@example.com",
+            currentPassword: "  Case Sensitive  ",
+        }, config);
+    });
+
+    it("confirms with a string code and does not read a 204 response body", async () => {
+        api.post.mockResolvedValue({
+            status: 204,
+            get data() { throw new Error("204 has no body"); },
+        });
+        await expect(confirmEmailChange(token, { requestId, code: "012345" })).resolves.toBeUndefined();
+        expect(api.post).toHaveBeenCalledExactlyOnceWith("/users/me/email-change/confirm", {
+            requestId, code: "012345",
+        }, config);
+    });
+
+    it("propagates a failed request without retrying", async () => {
+        const error = new Error("Request failed");
+        api.post.mockRejectedValue(error);
+        await expect(requestEmailChange(token, {
+            newEmail: "new@example.com", currentPassword: "password",
+        })).rejects.toBe(error);
+        expect(api.post).toHaveBeenCalledTimes(1);
+    });
+
+    it("propagates a failed confirmation without retrying", async () => {
+        const error = new Error("Confirmation failed");
+        api.post.mockRejectedValue(error);
+        await expect(confirmEmailChange(token, { requestId, code: "012345" })).rejects.toBe(error);
+        expect(api.post).toHaveBeenCalledTimes(1);
     });
 });

@@ -63,3 +63,42 @@ export async function deleteMyAccount(
         },
     );
 }
+
+export interface RequestEmailChangeInput {
+    newEmail: string;
+    currentPassword: string;
+}
+
+export interface RequestEmailChangeResult {
+    requestId: string;
+    expiresIn: number;
+}
+
+export interface ConfirmEmailChangeInput {
+    requestId: string;
+    code: string;
+}
+
+export async function requestEmailChange(
+    accessToken: string,
+    input: RequestEmailChangeInput,
+): Promise<RequestEmailChangeResult> {
+    const response = await apiClient.post<ApiSuccess<RequestEmailChangeResult>>(
+        "/users/me/email-change",
+        input,
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+
+    return response.data.data;
+}
+
+export async function confirmEmailChange(
+    accessToken: string,
+    input: ConfirmEmailChangeInput,
+): Promise<void> {
+    await apiClient.post<void>(
+        "/users/me/email-change/confirm",
+        input,
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+}
