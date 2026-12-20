@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { updateMyProfile } from "../users-api";
+import { EmailChangeForm } from "../components/email-change-form";
 
 export function ProfilePage() {
     const { user, accessToken, updateUser } = useAuth();
@@ -106,6 +107,7 @@ export function ProfilePage() {
                     </dt>
                     <dd className="mt-1 break-words">
                         {user.email}
+                        <EmailChangeForm key={user.id} />
                     </dd>
                 </div>
 
