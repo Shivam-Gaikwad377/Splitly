@@ -1,4 +1,33 @@
-import { deleteUserAccount, updateUserProfile } from "./users.repository";
+import bcrypt from "bcryptjs";
+import { randomUUID } from "node:crypto";
+import { pool } from "../../config/database";
+import { env } from "../../config/env";
+import {
+    deleteUserAccount,
+    updateUserProfile,
+    findEmailChangeUser,
+    saveEmailChangeRequest,
+    clearEmailChangeRequest,
+    completeEmailChange,
+} from "./users.repository";
+import {
+    findUserByEmail,
+    hasActiveAuthSession,
+    revokeAllAuthSessions,
+} from "../auth/auth.repository";
+import {
+    generateEmailVerificationCode,
+    hashEmailChangeCode,
+    verifyEmailChangeCode,
+} from "../../utils/auth/emailVerificationCode";
+import {
+    sendEmailChangeVerificationEmail,
+    sendEmailChangeNotification,
+} from "../../utils/emails/brevoEmail";
+import type {
+    RequestEmailChangeInput,
+    ConfirmEmailChangeInput,
+} from "./users.validation";
 import { AppError } from "../../utils/app-error";
 
 function isPostgresUniqueViolation(
@@ -72,5 +101,163 @@ export async function deleteUserAccountService(
             404,
             "USER_NOT_FOUND"
         );
+    }
+}
+
+const EMAIL_CHANGE_EXPIRY_MS = 10 * 60 * 1000;
+
+export async function requestEmailChangeService(
+    userId: string,
+    sessionId: string,
+    input: RequestEmailChangeInput,
+): Promise<{ requestId: string; expiresIn: number }> {
+    const user = await findEmailChangeUser(userId);
+
+    if (!user) {
+        throw new AppError("Invalid session.", 401, "INVALID_ACCESS_TOKEN");
+    }
+
+    if (!user.email_isverified) {
+        throw new AppError("Email not verified.", 403, "EMAIL_NOT_VERIFIED");
+    }
+
+    if (!(await bcrypt.compare(input.currentPassword, user.password_hash))) {
+        throw new AppError("Incorrect current password.", 403, "INCORRECT_PASSWORD");
+    }
+
+    if (input.newEmail === user.email) {
+        throw new AppError("New email is unchanged.", 409, "EMAIL_UNCHANGED");
+    }
+
+    if (await findUserByEmail(input.newEmail)) {
+        throw new AppError("Email is unavailable.", 409, "EMAIL_UNAVAILABLE");
+    }
+
+    const requestId = randomUUID();
+    const code = generateEmailVerificationCode();
+    const codeHash = hashEmailChangeCode(code, {
+        userId,
+        sessionId,
+        requestId,
+        newEmail: input.newEmail,
+    }, env.emailVerification.secret);
+    const expiresAt = new Date(Date.now() + EMAIL_CHANGE_EXPIRY_MS);
+
+    // Recheck the email and password snapshot when writing. A pending
+    // request is not a change of identity and cannot be confirmed by a
+    // revoked session because the hash is bound to that session.
+    const saved = await saveEmailChangeRequest(
+        userId, user.email, user.password_hash,
+        input.newEmail, codeHash, expiresAt,
+    );
+
+    if (!saved) {
+        throw new AppError("Account state changed. Please sign in again.",
+            401, "INVALID_ACCESS_TOKEN");
+    }
+
+    try {
+        await sendEmailChangeVerificationEmail(input.newEmail, code);
+    } catch {
+        try {
+            await clearEmailChangeRequest(userId, codeHash);
+        } catch {
+            console.error("Email change challenge cleanup failed.");
+        }
+        throw new AppError("Unable to send verification email.",
+            503, "EMAIL_DELIVERY_FAILED");
+    }
+
+    try {
+        await sendEmailChangeNotification(user.email, "requested");
+    } catch {
+        console.error("Email change request notification failed.");
+    }
+
+    const expiresIn = Math.ceil((expiresAt.getTime() - Date.now()) / 1000);
+    if (expiresIn <= 0) {
+        await clearEmailChangeRequest(userId, codeHash);
+        throw new AppError("Verification code expired during email delivery.",
+            503, "EMAIL_DELIVERY_FAILED");
+    }
+
+    return { requestId, expiresIn };
+}
+
+export async function confirmEmailChangeService(
+    userId: string,
+    sessionId: string,
+    input: ConfirmEmailChangeInput,
+): Promise<void> {
+    const client = await pool.connect();
+    let previousEmail: string;
+    let discardClient = false;
+
+    try {
+        await client.query("BEGIN");
+
+        // Match the lock order in password reset: user before session.
+        const user = await findEmailChangeUser(userId, client);
+
+        if (!user || !(await hasActiveAuthSession(userId, sessionId, client))) {
+            throw new AppError("Invalid session.", 401, "INVALID_ACCESS_TOKEN");
+        }
+
+        if (
+            !user.email_isverified ||
+            !user.pending_email ||
+            !user.email_verification_token_hash ||
+            !user.email_verification_token_expiresat ||
+            user.email_verification_token_expiresat.getTime() <= Date.now() ||
+            !verifyEmailChangeCode(
+                input.code,
+                user.email_verification_token_hash,
+                {
+                    userId,
+                    sessionId,
+                    requestId: input.requestId,
+                    newEmail: user.pending_email,
+                },
+                env.emailVerification.secret,
+            )
+        ) {
+            throw new AppError("Invalid or expired verification code.",
+                400, "INVALID_EMAIL_CHANGE_CODE");
+        }
+
+        // users_email_key is the final, concurrency-safe availability check.
+        const changed = await completeEmailChange(
+            client, userId, user.pending_email, user.email_verification_token_hash,
+        );
+
+        if (!changed) {
+            throw new AppError("Invalid or expired verification code.",
+                400, "INVALID_EMAIL_CHANGE_CODE");
+        }
+
+        await revokeAllAuthSessions(userId, client);
+        previousEmail = user.email;
+        await client.query("COMMIT");
+    } catch (error: unknown) {
+        try {
+            await client.query("ROLLBACK");
+        } catch {
+            discardClient = true;
+            console.error("Email change transaction rollback failed.");
+        }
+
+        if (isPostgresUniqueViolation(error) && error.constraint === "users_email_key") {
+            throw new AppError("Email is unavailable.", 409, "EMAIL_UNAVAILABLE");
+        }
+        throw error;
+    } finally {
+        client.release(discardClient);
+    }
+
+    // Notification failure must not turn a committed change into an API failure.
+    try {
+        await sendEmailChangeNotification(previousEmail, "completed");
+    } catch {
+        console.error("Email change completion notification failed.");
     }
 }

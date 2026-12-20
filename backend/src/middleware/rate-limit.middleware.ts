@@ -125,8 +125,8 @@ export const resetPasswordRateLimiter = createRateLimiter({
 });
 
 
-type AccountIdentifierSource = "body" | "query";
-type AccountIdentifierKind = "email" | "login";
+type AccountIdentifierSource = "body" | "query" | "user";
+type AccountIdentifierKind = "email" | "login" | "userId";
 
 type AccountRateLimitPolicy = RateLimitPolicy & {
     source: AccountIdentifierSource;
@@ -143,7 +143,7 @@ function getRawAccountIdentifier(
     field: string,
 ): unknown {
     const container: unknown =
-        source === "body" ? req.body : req.query;
+        source === "user" ? req.user : source === "body" ? req.body : req.query;
 
     if (
         typeof container !== "object" ||
@@ -170,6 +170,10 @@ function normalizeAccountIdentifier(
         value.length > MAX_ACCOUNT_IDENTIFIER_LENGTH
     ) {
         return undefined;
+    }
+
+    if (kind === "userId") {
+        return /^[1-9]\d{0,18}$/.test(value) ? `user:${value}` : undefined;
     }
 
     if (kind === "email") {
@@ -326,3 +330,28 @@ export const rateLimitClientIpGuard: RequestHandler = (
     next();
 };
 
+export const emailChangeRequestRateLimiter = createRateLimiter({
+    identifier: "users-email-change-request",
+    limit: 10,
+});
+
+export const emailChangeRequestAccountRateLimiter = createAccountRateLimiter({
+    identifier: "users-email-change-request-account",
+    source: "user",
+    field: "userId",
+    kind: "userId",
+    limit: 3,
+});
+
+export const emailChangeConfirmRateLimiter = createRateLimiter({
+    identifier: "users-email-change-confirm",
+    limit: 30,
+});
+
+export const emailChangeConfirmAccountRateLimiter = createAccountRateLimiter({
+    identifier: "users-email-change-confirm-account",
+    source: "user",
+    field: "userId",
+    kind: "userId",
+    limit: 10,
+});
