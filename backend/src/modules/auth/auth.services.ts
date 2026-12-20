@@ -99,7 +99,19 @@ export async function login(identifier: string, password: string) {
     const hashedRefreshToken = hashRefreshToken(refreshToken);
 
     // Create a new auth session in the database
-    const authSession = await createAuthSession(String(user.id), hashedRefreshToken);
+    const authSession = await createAuthSession(
+        String(user.id),
+        hashedRefreshToken,
+        {
+            email: user.email,
+            phone: user.phone ?? null,
+            passwordHash: user.password_hash,
+        },
+    );
+
+    if (!authSession) {
+        throw new AppError("Invalid credentials", 401, "INVALID_CREDENTIALS");
+    }
 
     // Generate an access token
     const accessToken = signAccessToken(user.id, authSession.id);
@@ -401,7 +413,8 @@ export async function requestPasswordReset(
     const saved = await savePasswordResetCode(
         String(user.id),
         tokenHash,
-        expiresAt
+        expiresAt,
+        normalizedEmail,
     );
 
     if (!saved) {
@@ -488,7 +501,8 @@ export async function resetPassword(
     const updated = await updatePasswordAndConsumeResetCode(
         String(user.id),
         user.password_reset_token_hash,
-        newPasswordHash
+        newPasswordHash,
+        normalizedEmail,
     );
 
     if (!updated) {

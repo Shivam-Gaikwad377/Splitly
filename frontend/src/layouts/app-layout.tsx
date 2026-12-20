@@ -49,6 +49,9 @@ export function AppLayout() {
                         <NavLink to="/dashboard" className={navLinkClass}>
                             Dashboard
                         </NavLink>
+                        <NavLink to="/profile" className={navLinkClass}>
+                            Profile
+                        </NavLink>
 
                         <NavLink to="/design-system" className={navLinkClass}>
                             Design system

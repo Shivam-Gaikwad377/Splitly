@@ -10,6 +10,7 @@ import { RegisterPage } from "@/features/auth/pages/registration-page";
 import { EmailVerificationPage } from "@/features/auth/pages/verify-email-page";
 import { ForgotPasswordPage } from "./features/auth/pages/forgot-password-page";
 import { ResetPasswordPage } from "./features/auth/pages/reset-password-page";
+import { ProfilePage } from "@/features/users/pages/profile-page";
 function AuthLoadingScreen() {
   return (
     <main
@@ -59,7 +60,7 @@ function NotFoundPage() {
       </p>
 
       <Link
-        to="/design-system"
+        to="/"
         className="inline-flex rounded-md text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
       >
         Return to the design system
@@ -74,7 +75,7 @@ export default function App() {
       {/* Temporary entry point until authentication is implemented. */}
       <Route
         path="/"
-        element={<Navigate to="/design-system" replace />}
+        element={<Navigate to="/dashboard" replace />}
       />
 
       <Route
@@ -142,6 +143,7 @@ export default function App() {
             />
           }
         />
+        <Route path="profile" element={<ProfilePage />} />
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

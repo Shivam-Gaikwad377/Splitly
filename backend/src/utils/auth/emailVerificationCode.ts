@@ -1,5 +1,59 @@
 import crypto from "node:crypto";
+export interface EmailChangeCodeContext {
+    userId: string;
+    sessionId: string;
+    requestId: string;
+    newEmail: string;
+}
 
+function buildEmailChangeCodePayload(
+    code: string,
+    context: EmailChangeCodeContext,
+): string {
+    return JSON.stringify([
+        "splitly:email-change:v1",
+        context.userId,
+        context.sessionId,
+        context.requestId,
+        context.newEmail,
+        code,
+    ]);
+}
+
+export function hashEmailChangeCode(
+    code: string,
+    context: EmailChangeCodeContext,
+    secret: string,
+): string {
+    if (!/^\d{6}$/.test(code)) {
+        throw new Error("Invalid email change verification code.");
+    }
+
+    return hashEmailVerificationCode(
+        buildEmailChangeCodePayload(code, context),
+        secret,
+    );
+}
+
+export function verifyEmailChangeCode(
+    code: string,
+    hashedCode: string,
+    context: EmailChangeCodeContext,
+    secret: string,
+): boolean {
+    if (
+        !/^\d{6}$/.test(code) ||
+        !/^[a-f0-9]{64}$/.test(hashedCode)
+    ) {
+        return false;
+    }
+
+    return verifyEmailVerificationCode(
+        buildEmailChangeCodePayload(code, context),
+        hashedCode,
+        secret,
+    );
+}
 export function generateEmailVerificationCode(): string {
     const code = crypto.randomInt(100000, 1_000_000);
     return code.toString();

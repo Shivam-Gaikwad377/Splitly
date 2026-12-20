@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { pool } from "../../config/database";
 
 export async function findUserByIdentifier(identifier: string) {
@@ -14,21 +15,28 @@ export async function findUserByIdentifier(identifier: string) {
 
 export async function createAuthSession(
     userId: string,
-    refreshTokenHash: string
+    refreshTokenHash: string,
+    expected: { email: string; phone: string | null; passwordHash: string },
 ) {
     const expiresAt = new Date(
         Date.now() + 30 * 24 * 60 * 60 * 1000
     );
 
     const result = await pool.query(
-        `INSERT INTO auth_sessions (
-            user_id,
-            token_hash,
-            expires_at
+        `WITH matching_user AS (
+            SELECT id FROM users
+            WHERE id = $1
+              AND email = $4
+              AND phone IS NOT DISTINCT FROM $5
+              AND password_hash = $6
+              AND email_isverified = TRUE
+            FOR UPDATE
         )
-        VALUES ($1, $2, $3)
+        INSERT INTO auth_sessions (user_id, token_hash, expires_at)
+        SELECT id, $2, $3 FROM matching_user
         RETURNING id`,
-        [userId, refreshTokenHash, expiresAt]
+        [userId, refreshTokenHash, expiresAt, expected.email,
+         expected.phone, expected.passwordHash]
     );
 
     return result.rows[0] ?? null;
@@ -173,14 +181,17 @@ export async function findUserForPasswordReset(email: string) {
 export async function savePasswordResetCode(
     userId: string,
     tokenHash: string,
-    expiresAt: Date
+    expiresAt: Date,
+    expectedEmail: string,
 ): Promise<boolean> {
     const result = await pool.query(
         `UPDATE users
          SET password_reset_token_hash = $1,
              password_reset_token_expires_at = $2
-         WHERE id = $3`,
-        [tokenHash, expiresAt, userId]
+         WHERE id = $3
+           AND email = $4
+           AND email_isverified = TRUE`,
+        [tokenHash, expiresAt, userId, expectedEmail]
     );
 
     return result.rowCount === 1;
@@ -204,7 +215,8 @@ export async function findUserForPasswordResetCode(email: string) {
 export async function updatePasswordAndConsumeResetCode(
     userId: string,
     expectedTokenHash: string,
-    newPasswordHash: string
+    newPasswordHash: string,
+    expectedEmail: string,
 ): Promise<boolean> {
     const client = await pool.connect();
 
@@ -215,12 +227,18 @@ export async function updatePasswordAndConsumeResetCode(
             `UPDATE users
              SET password_hash = $1,
                  password_reset_token_hash = NULL,
-                 password_reset_token_expires_at = NULL
+                 password_reset_token_expires_at = NULL,
+                 pending_email = NULL,
+                 email_verification_token_hash = NULL,
+                 email_verification_token_expiresat = NULL,
+                 updated_at = clock_timestamp()
              WHERE id = $2
                AND password_reset_token_hash = $3
-               AND password_reset_token_expires_at > NOW()
+               AND password_reset_token_expires_at > clock_timestamp()
+               AND email = $4
+               AND email_isverified = TRUE
              RETURNING id`,
-            [newPasswordHash, userId, expectedTokenHash]
+            [newPasswordHash, userId, expectedTokenHash, expectedEmail]
         );
 
         // The code was invalid, expired, or already consumed.
@@ -230,13 +248,7 @@ export async function updatePasswordAndConsumeResetCode(
         }
 
         // A password reset invalidates existing login sessions.
-        await client.query(
-            `UPDATE auth_sessions
-             SET revoked_at = NOW()
-             WHERE user_id = $1
-               AND revoked_at IS NULL`,
-            [userId]
-        );
+        await revokeAllAuthSessions(userId, client);
 
         await client.query("COMMIT");
         return true;
@@ -286,20 +298,33 @@ export async function findUserById(userId: string) {
 
 export async function hasActiveAuthSession(
     userId: string,
-    sessionId: string
+    sessionId: string,
+    client?: PoolClient,
 ): Promise<boolean> {
-    const result = await pool.query(
+    // When supplied with a transaction client, hold the session lock
+    // until the sensitive operation commits.
+    const result = await (client ?? pool).query(
         `SELECT 1
          FROM auth_sessions
          WHERE id = $1
            AND user_id = $2
-           AND expires_at > NOW()
+           AND expires_at > clock_timestamp()
            AND revoked_at IS NULL
-         LIMIT 1`,
+         LIMIT 1${client ? " FOR UPDATE" : ""}`,
         [sessionId, userId]
     );
 
     return result.rowCount === 1;
 }
 
-
+export async function revokeAllAuthSessions(
+    userId: string,
+    client: PoolClient,
+): Promise<void> {
+    await client.query(
+        `UPDATE auth_sessions
+         SET revoked_at = clock_timestamp()
+         WHERE user_id = $1 AND revoked_at IS NULL`,
+        [userId],
+    );
+}
