@@ -1,5 +1,9 @@
 import type { NextFunction, Request, Response } from "express";
-import { updateUserProfileService } from "./users.service";
+import {
+    updateUserProfileService,
+    requestEmailChangeService,
+    confirmEmailChangeService,
+} from "./users.service";
 import { ApiResponse } from "../../types/apiResponse";
 import { UserProfile } from "../../types/user";
 
@@ -50,4 +54,33 @@ export async function deleteUserAccountController(
         // Failed deletion must not clear the cookie.
         next(error);
     }
+}
+
+export async function requestEmailChangeController(
+    req: Request,
+    res: Response,
+): Promise<void> {
+    const data = await requestEmailChangeService(
+        req.user.userId, req.user.sessionId, req.body,
+    );
+    res.status(202).json({
+        success: true,
+        message: "Verification code sent to your new email.",
+        data,
+    });
+}
+
+export async function confirmEmailChangeController(
+    req: Request,
+    res: Response,
+): Promise<void> {
+    await confirmEmailChangeService(
+        req.user.userId, req.user.sessionId, req.body,
+    );
+
+    res.clearCookie(
+        REFRESH_TOKEN_COOKIE_NAME,
+        getClearRefreshTokenCookieOptions(),
+    );
+    res.status(204).send();
 }

@@ -59,3 +59,37 @@ export async function sendPasswordResetEmail(
         `,
     });
 }
+
+export async function sendEmailChangeVerificationEmail(
+    email: string,
+    code: string,
+): Promise<void> {
+    await brevo.transactionalEmails.sendTransacEmail({
+        sender: { name: env.brevo.senderName, email: env.brevo.senderEmail },
+        to: [{ email }],
+        subject: "Confirm your new Splitly email",
+        textContent: [
+            `Your Splitly email-change verification code is ${code}.`,
+            "This code expires in 10 minutes.",
+            "If you did not request this change, do not share this code.",
+        ].join("\n\n"),
+    });
+}
+
+export async function sendEmailChangeNotification(
+    email: string,
+    stage: "requested" | "completed",
+): Promise<void> {
+    const completed = stage === "completed";
+    await brevo.transactionalEmails.sendTransacEmail({
+        sender: { name: env.brevo.senderName, email: env.brevo.senderEmail },
+        to: [{ email }],
+        subject: completed ? "Your Splitly email changed" : "Splitly email change requested",
+        textContent: [
+            completed
+                ? "The email associated with your Splitly account has changed."
+                : "An email change was requested for your Splitly account.",
+            "If you did not authorize this action, secure your account and contact support.",
+        ].join("\n\n"),
+    });
+}
