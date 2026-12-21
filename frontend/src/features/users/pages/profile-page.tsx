@@ -1,3 +1,4 @@
+import { PhoneChangeForm } from "../components/phone-change-form";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -117,6 +118,7 @@ export function ProfilePage() {
                     </dt>
                     <dd className="mt-1">
                         {user.phone ?? "No phone number added"}
+                        <PhoneChangeForm key={user.id} />
                     </dd>
                 </div>
             </dl>
