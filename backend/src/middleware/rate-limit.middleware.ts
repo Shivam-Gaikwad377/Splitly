@@ -355,3 +355,29 @@ export const emailChangeConfirmAccountRateLimiter = createAccountRateLimiter({
     kind: "userId",
     limit: 10,
 });
+
+export const phoneChangeRequestRateLimiter = createRateLimiter({
+    identifier: "users-phone-change-request",
+    limit: 10,
+});
+
+export const phoneChangeRequestAccountRateLimiter = createAccountRateLimiter({
+    identifier: "users-phone-change-request-account",
+    source: "user",
+    field: "userId",
+    kind: "userId",
+    limit: 3,
+});
+
+export const phoneChangeConfirmRateLimiter = createRateLimiter({
+    identifier: "users-phone-change-confirm",
+    limit: 30,
+});
+
+export const phoneChangeConfirmAccountRateLimiter = createAccountRateLimiter({
+    identifier: "users-phone-change-confirm-account",
+    source: "user",
+    field: "userId",
+    kind: "userId",
+    limit: 10,
+});

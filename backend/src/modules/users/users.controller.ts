@@ -1,5 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import {
+    requestPhoneChangeService,
+    confirmPhoneChangeService,
     updateUserProfileService,
     requestEmailChangeService,
     confirmEmailChangeService,
@@ -75,6 +77,35 @@ export async function confirmEmailChangeController(
     res: Response,
 ): Promise<void> {
     await confirmEmailChangeService(
+        req.user.userId, req.user.sessionId, req.body,
+    );
+
+    res.clearCookie(
+        REFRESH_TOKEN_COOKIE_NAME,
+        getClearRefreshTokenCookieOptions(),
+    );
+    res.status(204).send();
+}
+
+export async function requestPhoneChangeController(
+    req: Request,
+    res: Response,
+): Promise<void> {
+    const data = await requestPhoneChangeService(
+        req.user.userId, req.user.sessionId, req.body,
+    );
+    res.status(202).json({
+        success: true,
+        message: "Verification code sent to your verified email.",
+        data,
+    });
+}
+
+export async function confirmPhoneChangeController(
+    req: Request,
+    res: Response,
+): Promise<void> {
+    await confirmPhoneChangeService(
         req.user.userId, req.user.sessionId, req.body,
     );
 

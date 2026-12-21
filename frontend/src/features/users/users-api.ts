@@ -12,7 +12,6 @@ interface ApiSuccess<T> {
 //Fields supported for update
 export interface UpdateMyProfileInput {
     name?: string;
-    phone?: string | null;
 }
 
 //Retrieve the authenticated user's profile.  Reuses the existing authentication API implementation.
@@ -29,8 +28,7 @@ export async function updateMyProfile(
     updates: UpdateMyProfileInput,
 ): Promise<AuthUser> {
     if (
-        updates.name === undefined &&
-        updates.phone === undefined
+        updates.name === undefined
     ) {
         throw new Error("At least one profile field must be provided.");
     }
@@ -39,7 +37,7 @@ export async function updateMyProfile(
         ApiSuccess<{ user: AuthUser }>
     >(
         "/users/me",
-        updates,
+        { name: updates.name },
         {
             headers: {
                 Authorization: `Bearer ${accessToken}`,
@@ -98,6 +96,45 @@ export async function confirmEmailChange(
 ): Promise<void> {
     await apiClient.post<void>(
         "/users/me/email-change/confirm",
+        input,
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+}
+
+export interface RequestPhoneChangeInput {
+    newPhone: string | null;
+    currentPassword: string;
+}
+
+export interface RequestPhoneChangeResult {
+    requestId: string;
+    expiresIn: number;
+}
+
+export interface ConfirmPhoneChangeInput {
+    requestId: string;
+    code: string;
+}
+
+export async function requestPhoneChange(
+    accessToken: string,
+    input: RequestPhoneChangeInput,
+): Promise<RequestPhoneChangeResult> {
+    const response = await apiClient.post<ApiSuccess<RequestPhoneChangeResult>>(
+        "/users/me/phone-change",
+        input,
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+
+    return response.data.data;
+}
+
+export async function confirmPhoneChange(
+    accessToken: string,
+    input: ConfirmPhoneChangeInput,
+): Promise<void> {
+    await apiClient.post<void>(
+        "/users/me/phone-change/confirm",
         input,
         { headers: { Authorization: `Bearer ${accessToken}` } },
     );
