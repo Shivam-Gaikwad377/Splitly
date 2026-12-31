@@ -8,26 +8,17 @@ import { z } from "zod";
 
 
 
-export const updateProfileSchema = z
-    .object({
-        name: z
-            .string({ error: "Name must be a string." })
-            .trim()
-            .min(1, "Name cannot be empty.")
-            .max(100, "Name must be at most 100 characters.")
-            .optional(),
+export const updateProfileSchema = z.object({
+    name: z.string().trim().min(1).max(100),
+}).strict();
 
-        phone: phoneSchema.nullable().optional(),
-    })
-    .strict()
-    .refine(
-        (data) =>
-            data.name !== undefined ||
-            data.phone !== undefined,
-        {
-            message: "Provide at least one profile field to update.",
-        },
-    );
+export const requestPhoneChangeSchema = z.object({
+    newPhone: phoneSchema.nullable(),
+    currentPassword: z.string().min(1),
+}).strict();
+
+export type RequestPhoneChangeInput = z.infer<typeof requestPhoneChangeSchema>;
+
 export const requestEmailChangeSchema = z
     .object({
         newEmail: registerSchema.shape.email,

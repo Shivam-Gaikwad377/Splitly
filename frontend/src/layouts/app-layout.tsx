@@ -49,13 +49,12 @@ export function AppLayout() {
                         <NavLink to="/dashboard" className={navLinkClass}>
                             Dashboard
                         </NavLink>
+                        <NavLink to="/contacts" className={navLinkClass}>Contacts</NavLink>
+                        <NavLink to="/groups" className={navLinkClass}>Groups</NavLink>
                         <NavLink to="/profile" className={navLinkClass}>
                             Profile
                         </NavLink>
 
-                        <NavLink to="/design-system" className={navLinkClass}>
-                            Design system
-                        </NavLink>
                         <Button
                             type="button"
                             variant="ghost"

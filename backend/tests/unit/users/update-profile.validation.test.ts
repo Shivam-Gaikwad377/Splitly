@@ -7,17 +7,10 @@ describe("updateProfileSchema", () => {
             .toEqual({ name: "Updated Name" });
     });
 
-    it("normalizes a valid international phone number", () => {
-        expect(updateProfileSchema.parse({ phone: "+1 202 555 0124" }))
-            .toEqual({ phone: "+12025550124" });
-    });
-
-    it("accepts null to explicitly clear the phone", () => {
-        expect(updateProfileSchema.parse({ phone: null }))
-            .toEqual({ phone: null });
-    });
-
     it.each([
+        ["direct update", { phone: "+12025550124" }],
+        ["direct removal", { phone: null }],
+        ["mixed update", { name: "Changed", phone: null }],
         ["empty update", {}],
         ["blank name", { name: "   " }],
         ["name longer than 100 characters", { name: "a".repeat(101) }],

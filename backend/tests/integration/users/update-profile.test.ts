@@ -1,10 +1,16 @@
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import request from "supertest";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, vi, describe, expect, it } from "vitest";
 
 import app from "../../../src/app";
 import { pool } from "../../../src/config/database";
+
+const sendPhone = vi.hoisted(() => vi.fn());
+vi.mock("../../../src/utils/emails/brevoEmail", async importOriginal => ({
+    ...await importOriginal<typeof import("../../../src/utils/emails/brevoEmail")>(),
+    sendPhoneChangeEmail: sendPhone,
+}));
 
 const TEST_PASSWORD = "Test@12345";
 const ORIGINAL_NAME = "Profile Test User";
@@ -96,36 +102,13 @@ describe("PATCH /api/v1/users/me", () => {
         expect(other.rows[0]).toEqual({ name: "Other Profile User", phone: OTHER_PHONE });
     });
 
-    it("updates and normalizes the phone without changing the name", async () => {
+    it.each([NEW_PHONE, null, OTHER_PHONE])("rejects direct phone changes (%s)", async phone => {
         const token = await login(request.agent(app));
         const response = await request(app).patch(PROFILE_PATH)
             .set("Authorization", `Bearer ${token}`)
-            .send({ phone: "+1 202 555 0126" });
-
-        expect(response.status).toBe(200);
-        expect(response.body.data.user).toMatchObject({ name: ORIGINAL_NAME, phone: NEW_PHONE });
-        expect(await readProfile(token)).toMatchObject({ name: ORIGINAL_NAME, phone: NEW_PHONE });
-    });
-
-    it("clears the phone when explicitly given null", async () => {
-        const token = await login(request.agent(app));
-        const response = await request(app).patch(PROFILE_PATH)
-            .set("Authorization", `Bearer ${token}`)
-            .send({ phone: null });
-
-        expect(response.status).toBe(200);
-        expect(response.body.data.user.phone).toBeNull();
-        expect((await readProfile(token)).phone).toBeNull();
-    });
-
-    it("rejects a duplicate phone and leaves both profile fields unchanged", async () => {
-        const token = await login(request.agent(app));
-        const response = await request(app).patch(PROFILE_PATH)
-            .set("Authorization", `Bearer ${token}`)
-            .send({ name: "Should Not Be Saved", phone: OTHER_PHONE });
-
-        expect(response.status).toBe(409);
-        expect(response.body.error.code).toBe("PHONE_ALREADY_IN_USE");
+            .send(phone === OTHER_PHONE ? { name: "Changed", phone } : { phone });
+        expect(response.status).toBe(400);
+        expect(response.body.error.code).toBe("VALIDATION_ERROR");
         expect(await readProfile(token)).toMatchObject({ name: ORIGINAL_NAME, phone: ORIGINAL_PHONE });
     });
 
@@ -138,6 +121,27 @@ describe("PATCH /api/v1/users/me", () => {
         expect(response.status).toBe(400);
         expect(response.body.error.code).toBe("VALIDATION_ERROR");
         expect(await readProfile(token)).toMatchObject({ name: ORIGINAL_NAME, phone: ORIGINAL_PHONE });
+    });
+
+    it.each([NEW_PHONE, null])("authorizes phone change to %s by email", async newPhone => {
+        sendPhone.mockReset();
+        const agent = request.agent(app);
+        const token = await login(agent);
+        const path = PROFILE_PATH + "/phone-change";
+        const post = (suffix: string, body: object) => agent.post(path + suffix)
+            .set("Authorization", `Bearer ${token}`).send(body);
+        const challenge = await post("", { newPhone, currentPassword: TEST_PASSWORD });
+        expect(challenge.status).toBe(202);
+        expect(sendPhone).toHaveBeenCalledWith(userEmail, newPhone, expect.stringMatching(/^\d{6}$/));
+        const code = sendPhone.mock.calls[0][2];
+        const { requestId } = challenge.body.data;
+        expect((await readProfile(token)).phone).toBe(ORIGINAL_PHONE);
+        const wrong = code === "111111" ? "222222" : "111111";
+        expect((await post("/confirm", { requestId, code: wrong })).status).toBe(400);
+        expect((await post("/confirm", { requestId, code })).status).toBe(204);
+        const saved = await pool.query("SELECT phone, phone_change_token_hash FROM users WHERE id=$1", [userId]);
+        expect(saved.rows[0]).toEqual({ phone: newPhone, phone_change_token_hash: null });
+        expect((await agent.post("/api/v1/auth/refresh")).status).toBe(401);
     });
 
     it("requires authentication", async () => {

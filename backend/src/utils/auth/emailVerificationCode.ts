@@ -93,3 +93,58 @@ export function verifyEmailVerificationCode(
 
     return crypto.timingSafeEqual(hash, storedHash);
 }
+export interface PhoneChangeCodeContext {
+    userId: string;
+    sessionId: string;
+    requestId: string;
+    newPhone: string | null;
+}
+
+function buildPhoneChangeCodePayload(
+    code: string,
+    context: PhoneChangeCodeContext,
+): string {
+    return JSON.stringify([
+        "splitly:phone-change:v1",
+        context.userId,
+        context.sessionId,
+        context.requestId,
+        context.newPhone,
+        code,
+    ]);
+}
+
+export function hashPhoneChangeCode(
+    code: string,
+    context: PhoneChangeCodeContext,
+    secret: string,
+): string {
+    if (!/^\d{6}$/.test(code)) {
+        throw new Error("Invalid phone change verification code.");
+    }
+
+    return hashEmailVerificationCode(
+        buildPhoneChangeCodePayload(code, context),
+        secret,
+    );
+}
+
+export function verifyPhoneChangeCode(
+    code: string,
+    hashedCode: string,
+    context: PhoneChangeCodeContext,
+    secret: string,
+): boolean {
+    if (
+        !/^\d{6}$/.test(code) ||
+        !/^[a-f0-9]{64}$/.test(hashedCode)
+    ) {
+        return false;
+    }
+
+    return verifyEmailVerificationCode(
+        buildPhoneChangeCodePayload(code, context),
+        hashedCode,
+        secret,
+    );
+}

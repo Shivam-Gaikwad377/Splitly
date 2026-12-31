@@ -93,3 +93,16 @@ export async function sendEmailChangeNotification(
         ].join("\n\n"),
     });
 }
+
+export async function sendPhoneChangeEmail(email: string, phone: string | null, code?: string) {
+    const action = phone === null ? "remove your login number" : "set your login number to " + phone;
+    await brevo.transactionalEmails.sendTransacEmail({
+        sender: { name: env.brevo.senderName, email: env.brevo.senderEmail },
+        to: [{ email }],
+        subject: code ? "Approve your Splitly phone change" : "Splitly phone change completed",
+        textContent: (code
+            ? `To ${action}, enter ${code} within 10 minutes. Never share this code.`
+            : `Your request to ${action} was completed.`) +
+            " If you did not request this, reset your password immediately.",
+    });
+}

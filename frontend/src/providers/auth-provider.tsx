@@ -38,6 +38,8 @@ export function AuthProvider({
     // Keep the current token available to asynchronous handlers without waiting for another React render.
     const accessTokenRef = useRef<string | null>(null);
 
+    const getSessionGeneration = useCallback(() => sessionGenerationRef.current, []);
+
     const storeAccessToken = useCallback(
         (token: string | null) => {
             accessTokenRef.current = token;
@@ -102,7 +104,7 @@ export function AuthProvider({
         const unregisterAuthHandlers =
             registerAuthSessionHandlers({
                 getAccessToken: () => accessTokenRef.current,
-                getSessionGeneration: () => sessionGenerationRef.current,
+                getSessionGeneration,
                 refreshAccessToken: async () => {
                     const generation = sessionGenerationRef.current;
                     const newToken = await requestNewAccessToken();
@@ -152,7 +154,7 @@ export function AuthProvider({
             cancelled = true;
             unregisterAuthHandlers();
         };
-    }, [clearSession, storeAccessToken]);
+    }, [clearSession, getSessionGeneration, storeAccessToken]);
 
     const value = useMemo<AuthContextValue>(
         () => ({
@@ -165,6 +167,7 @@ export function AuthProvider({
             signOut,
             updateUser,
             clearSession,
+            getSessionGeneration,
         }),
         [
             accessToken,
@@ -174,6 +177,7 @@ export function AuthProvider({
             signOut,
             updateUser,
             clearSession,
+            getSessionGeneration,
         ],
     );
 

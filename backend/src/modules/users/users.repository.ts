@@ -3,27 +3,13 @@ import { pool } from "../../config/database";
 
 export async function updateUserProfile(
     userId: string,
-    updates: {
-        name?: string;
-        phone?: string | null;
-    }
+    updates: { name: string },
 ) {
     const result = await pool.query(
-        `UPDATE users
-            SET name = CASE WHEN $1 THEN $2 ELSE name END,
-    phone = CASE WHEN $3 THEN $4 ELSE phone END,
-    updated_at = NOW()
-WHERE id = $5
-RETURNING id, name, email, phone, email_isverified`,
-        [
-            updates.name !== undefined,
-            updates.name ?? null,
-            updates.phone !== undefined,
-            updates.phone ?? null,
-            userId
-        ]
+        `UPDATE users SET name = $1, updated_at = NOW()
+         WHERE id = $2 RETURNING id, name, email, phone, email_isverified`,
+        [updates.name, userId],
     );
-
     return result.rows[0] ?? null;
 }
 
@@ -166,6 +152,97 @@ export async function completeEmailChange(
            AND email_verification_token_expiresat > clock_timestamp()
          RETURNING id`,
         [userId, expectedPendingEmail, expectedCodeHash],
+    );
+    return result.rowCount === 1;
+}
+
+interface PhoneChangeUser {
+    email: string;
+    phone: string | null;
+    password_hash: string;
+    email_isverified: boolean;
+    pending_phone: string | null;
+    phone_change_token_hash: string | null;
+    phone_change_token_expires_at: Date | null;
+}
+
+export async function findPhoneChangeUser(
+    userId: string,
+    client?: PoolClient,
+): Promise<PhoneChangeUser | null> {
+    const result = await (client ?? pool).query<PhoneChangeUser>(
+        `SELECT email, phone, password_hash, email_isverified, pending_phone,
+                phone_change_token_hash,
+                phone_change_token_expires_at
+         FROM users
+         WHERE id = $1${client ? " FOR UPDATE" : ""}`,
+        [userId],
+    );
+    return result.rows[0] ?? null;
+}
+
+export async function savePhoneChangeRequest(
+    userId: string,
+    expectedEmail: string,
+    expectedPasswordHash: string,
+    newPhone: string | null,
+    previousPhone: string | null,
+    codeHash: string,
+    expiresAt: Date,
+): Promise<boolean> {
+    const result = await pool.query(
+        `UPDATE users
+         SET pending_phone = $1,
+             phone_change_token_hash = $2,
+             phone_change_token_expires_at = $3
+         WHERE id = $4
+           AND email = $5
+           AND password_hash = $6
+           AND email_isverified = TRUE
+           AND phone IS NOT DISTINCT FROM $7 AND phone IS DISTINCT FROM $1`,
+        [newPhone, codeHash, expiresAt, userId,
+         expectedEmail, expectedPasswordHash, previousPhone],
+    );
+    return result.rowCount === 1;
+}
+
+export async function clearPhoneChangeRequest(
+    userId: string,
+    expectedCodeHash: string,
+): Promise<boolean> {
+    const result = await pool.query(
+        `UPDATE users
+         SET pending_phone = NULL,
+             phone_change_token_hash = NULL,
+             phone_change_token_expires_at = NULL
+         WHERE id = $1
+           AND email_isverified = TRUE
+           AND phone_change_token_hash = $2`,
+        [userId, expectedCodeHash],
+    );
+    return result.rowCount === 1;
+}
+
+export async function completePhoneChange(
+    client: PoolClient,
+    userId: string,
+    expectedPendingPhone: string | null,
+    expectedCodeHash: string,
+): Promise<boolean> {
+    const result = await client.query(
+        `UPDATE users
+         SET phone = pending_phone,
+             pending_phone = NULL,
+             phone_change_token_hash = NULL,
+             phone_change_token_expires_at = NULL,
+             updated_at = clock_timestamp()
+         WHERE id = $1
+           AND email_isverified = TRUE
+           AND pending_phone IS NOT DISTINCT FROM $2
+           AND phone_change_token_hash = $3
+           AND phone_change_token_expires_at > clock_timestamp()
+         RETURNING id`,
+        [userId, expectedPendingPhone, expectedCodeHash],
     );
     return result.rowCount === 1;
 }
