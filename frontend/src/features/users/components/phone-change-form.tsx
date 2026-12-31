@@ -13,6 +13,7 @@ import {
     type PhoneChangeFeedback,
 } from "../phone-change";
 import { confirmPhoneChange, requestPhoneChange } from "../users-api";
+import { ProfileField } from "./profile-field";
 
 interface Challenge {
     requestId: string;
@@ -39,6 +40,8 @@ export function PhoneChangeForm() {
     // The ref closes the duplicate-submit gap before React re-renders.
     const submitting = useRef(false);
     const mounted = useRef(false);
+    const requestInput = useRef<HTMLInputElement>(null);
+    const codeInput = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         mounted.current = true;
@@ -50,6 +53,12 @@ export function PhoneChangeForm() {
         const timer = window.setInterval(() => setNow(Date.now()), 1000);
         return () => window.clearInterval(timer);
     }, [isOpen]);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        if (challenge) codeInput.current?.focus();
+        else requestInput.current?.focus();
+    }, [isOpen, challenge]);
 
     const phase = challenge ? "confirm" : "request";
     const retrySeconds = Math.max(0, Math.ceil((retryUntil[phase] - now) / 1000));
@@ -166,144 +175,163 @@ export function PhoneChangeForm() {
         }
     }
 
-    if (!user?.emailVerified) {
-        return <p className="mt-2 text-sm text-muted-foreground">Verify your current email before changing your phone.</p>;
-    }
+    if (!user) return null;
 
-    if (!isOpen) {
-        return (
-            <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-3"
-                onClick={() => {
-                    setNow(Date.now());
-                    setIsOpen(true);
-                }}
-            >
-                Manage phone
-            </Button>
-        );
-    }
+    const expanded = isOpen && user.emailVerified;
 
     return (
-        <form
-            aria-label="Manage phone"
-            noValidate
-            onSubmit={handleSubmit}
-            className="mt-4 space-y-4 rounded-lg border p-4"
+        <ProfileField
+            label="Phone number"
+            value={user.phone ?? "No phone number added"}
+            detail={user.phone || !user.emailVerified ? (
+                <div className="space-y-1 text-sm text-muted-foreground">
+                    {user.phone && <p>Unverified login number</p>}
+                    {!user.emailVerified && <p>Verify your current email before changing your phone.</p>}
+                </div>
+            ) : undefined}
+            actionLabel={user.phone ? "Manage phone" : "Add phone number"}
+            expanded={expanded}
+            panelId="phone-change-editor"
+            onOpen={user.emailVerified ? () => {
+                setNow(Date.now());
+                setIsOpen(true);
+            } : undefined}
         >
-            {challenge ? (
-                <>
-                    <div className="space-y-1">
-                        <h2 className="font-medium">Approve phone change</h2>
-                        <p className="break-words text-sm text-muted-foreground">
-                            Enter the six-digit code sent to {user.email} to {challenge.newPhone ? "set your login number to " + challenge.newPhone : "remove your login number"}.
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                            {isExpired
-                                ? "The code has expired. Start over to request a new one."
-                                : `Code expires in ${Math.floor(remainingSeconds / 60)}:${String(remainingSeconds % 60).padStart(2, "0")}.`}
-                        </p>
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="phone-change-code">Verification code</Label>
-                        <Input
-                            id="phone-change-code"
-                            name="code"
-                            type="text"
-                            inputMode="numeric"
-                            autoComplete="one-time-code"
-                            pattern="[0-9]{6}"
-                            maxLength={6}
-                            required
-                            value={code}
-                            disabled={isSubmitting || isExpired || confirmationBlocked}
-                            aria-invalid={feedback?.field === "code"}
-                            aria-describedby={feedback?.field === "code" ? "phone-change-error" : undefined}
-                            onChange={(event) => setCode(event.target.value)}
-                        />
-                    </div>
-                </>
-            ) : (
-                <>
-                    <div className="space-y-1">
-                        <h2 className="font-medium">Manage your login number</h2>
-                        <p className="text-sm text-muted-foreground">
-                            We will email you a code. This does not verify phone ownership. All sessions will be signed out after verification.
-                        </p>
-                    </div>
-                    <div className="space-y-2">
-                        {user.phone && <label className="flex items-center gap-2">
-                            <input type="checkbox" checked={remove} disabled={isSubmitting}
-                                onChange={e => { setRemove(e.target.checked); setFeedback(null); }} />
-                            Remove my login number
-                        </label>}
-                        {!remove && <>
-                        <Label htmlFor="phone-change-new-phone">New phone (+country code)</Label>
-                        <Input
-                            id="phone-change-new-phone"
-                            name="newPhone"
-                            type="tel"
-                            autoComplete="tel"
-                            maxLength={40}
-                            required
-                            value={newPhone}
-                            disabled={isSubmitting}
-                            aria-invalid={feedback?.field === "newPhone"}
-                            aria-describedby={feedback?.field === "newPhone" ? "phone-change-error" : undefined}
-                            onChange={(event) => setNewPhone(event.target.value)}
-                        />
-                        </>}
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="phone-change-password">Current password</Label>
-                        <Input
-                            id="phone-change-password"
-                            name="currentPassword"
-                            type="password"
-                            autoComplete="current-password"
-                            required
-                            value={currentPassword}
-                            disabled={isSubmitting}
-                            aria-invalid={feedback?.field === "currentPassword"}
-                            aria-describedby={feedback?.field === "currentPassword" ? "phone-change-error" : undefined}
-                            onChange={(event) => setCurrentPassword(event.target.value)}
-                        />
-                    </div>
-                </>
-            )}
-
-            {feedback && (
-                <p id="phone-change-error" role="alert" className="text-sm text-destructive">
-                    {feedback.message}
-                </p>
-            )}
-            {retrySeconds > 0 && (
-                <p className="text-sm text-muted-foreground">
-                    Try again in {Math.floor(retrySeconds / 60)}:{String(retrySeconds % 60).padStart(2, "0")}.
-                </p>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-                <Button
-                    type="submit"
-                    disabled={isSubmitting || retrySeconds > 0 || isExpired || confirmationBlocked}
+            {expanded && (
+                <form
+                    id="phone-change-editor"
+                    aria-label="Manage phone"
+                    noValidate
+                    onSubmit={handleSubmit}
+                    className="space-y-4 rounded-lg border bg-muted/30 p-3 sm:p-4"
                 >
-                    {challenge
-                        ? isSubmitting ? "Verifying..." : "Confirm phone change"
-                        : isSubmitting ? "Sending..." : "Send verification code"}
-                </Button>
-                {challenge && !feedback?.outcomeUnknown && (
-                    <Button type="button" variant="outline" disabled={isSubmitting} onClick={startOver}>
-                        Start over
-                    </Button>
-                )}
-                <Button type="button" variant="ghost" disabled={isSubmitting} onClick={resetForm}>
-                    Cancel
-                </Button>
-            </div>
-        </form>
+                    {challenge ? (
+                        <>
+                            <div className="space-y-1">
+                                <h3 className="font-medium">Approve phone change</h3>
+                                <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                                    Enter the six-digit code sent to {user.email} to {challenge.newPhone ? "set your login number to " + challenge.newPhone : "remove your login number"}.
+                                </p>
+                                <p className="text-sm text-muted-foreground">
+                                    {isExpired
+                                        ? "The code has expired. Start over to request a new one."
+                                        : `Code expires in ${Math.floor(remainingSeconds / 60)}:${String(remainingSeconds % 60).padStart(2, "0")}.`}
+                                </p>
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="phone-change-code">Verification code</Label>
+                                <Input
+                                    ref={codeInput}
+                                    id="phone-change-code"
+                                    name="code"
+                                    type="text"
+                                    inputMode="numeric"
+                                    autoComplete="one-time-code"
+                                    pattern="[0-9]{6}"
+                                    maxLength={6}
+                                    required
+                                    value={code}
+                                    disabled={isSubmitting || isExpired || confirmationBlocked}
+                                    aria-invalid={feedback?.field === "code"}
+                                    aria-describedby={feedback?.field === "code" ? "phone-change-error" : undefined}
+                                    onChange={(event) => setCode(event.target.value)}
+                                />
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <div className="space-y-1">
+                                <h3 className="font-medium">{remove ? "Remove your login number" : user.phone ? "Change your login number" : "Add a login number"}</h3>
+                                <p className="text-sm text-muted-foreground">
+                                    We will send a code to your verified email. This does not verify phone ownership. All sessions will be signed out after confirmation.
+                                </p>
+                            </div>
+                            <div className="space-y-2">
+                                {user.phone && (
+                                    <label className="flex items-start gap-2 rounded-md border bg-background/50 p-3 text-sm">
+                                        <input
+                                            type="checkbox"
+                                            className="mt-0.5 size-4 shrink-0 accent-primary"
+                                            checked={remove}
+                                            disabled={isSubmitting}
+                                            onChange={(event) => {
+                                                setRemove(event.target.checked);
+                                                setFeedback(null);
+                                            }}
+                                        />
+                                        Remove my login number
+                                    </label>
+                                )}
+                                {!remove && (
+                                    <>
+                                        <Label htmlFor="phone-change-new-phone">New phone (+country code)</Label>
+                                        <Input
+                                            ref={requestInput}
+                                            id="phone-change-new-phone"
+                                            name="newPhone"
+                                            type="tel"
+                                            autoComplete="tel"
+                                            maxLength={40}
+                                            required
+                                            value={newPhone}
+                                            disabled={isSubmitting}
+                                            aria-invalid={feedback?.field === "newPhone"}
+                                            aria-describedby={feedback?.field === "newPhone" ? "phone-change-error" : undefined}
+                                            onChange={(event) => setNewPhone(event.target.value)}
+                                        />
+                                    </>
+                                )}
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="phone-change-password">Current password</Label>
+                                <Input
+                                    ref={remove ? requestInput : undefined}
+                                    id="phone-change-password"
+                                    name="currentPassword"
+                                    type="password"
+                                    autoComplete="current-password"
+                                    required
+                                    value={currentPassword}
+                                    disabled={isSubmitting}
+                                    aria-invalid={feedback?.field === "currentPassword"}
+                                    aria-describedby={feedback?.field === "currentPassword" ? "phone-change-error" : undefined}
+                                    onChange={(event) => setCurrentPassword(event.target.value)}
+                                />
+                            </div>
+                        </>
+                    )}
+
+                    {feedback && (
+                        <p id="phone-change-error" role="alert" className="text-sm text-destructive">
+                            {feedback.message}
+                        </p>
+                    )}
+                    {retrySeconds > 0 && (
+                        <p className="text-sm text-muted-foreground">
+                            Try again in {Math.floor(retrySeconds / 60)}:{String(retrySeconds % 60).padStart(2, "0")}.
+                        </p>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            type="submit"
+                            disabled={isSubmitting || retrySeconds > 0 || isExpired || confirmationBlocked}
+                        >
+                            {challenge
+                                ? isSubmitting ? "Verifying..." : "Confirm phone change"
+                                : isSubmitting ? "Sending..." : "Send verification code"}
+                        </Button>
+                        {challenge && !feedback?.outcomeUnknown && (
+                            <Button type="button" variant="outline" disabled={isSubmitting} onClick={startOver}>
+                                Start over
+                            </Button>
+                        )}
+                        <Button type="button" variant="ghost" disabled={isSubmitting} onClick={() => { if (!submitting.current) resetForm(); }}>
+                            Cancel
+                        </Button>
+                    </div>
+                </form>
+            )}
+        </ProfileField>
     );
 }
