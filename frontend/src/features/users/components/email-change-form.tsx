@@ -13,6 +13,7 @@ import {
     type EmailChangeFeedback,
 } from "../email-change";
 import { confirmEmailChange, requestEmailChange } from "../users-api";
+import { ProfileField } from "./profile-field";
 
 interface Challenge {
     requestId: string;
@@ -38,6 +39,8 @@ export function EmailChangeForm() {
     // The ref closes the duplicate-submit gap before React re-renders.
     const submitting = useRef(false);
     const mounted = useRef(false);
+    const requestInput = useRef<HTMLInputElement>(null);
+    const codeInput = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         mounted.current = true;
@@ -49,6 +52,12 @@ export function EmailChangeForm() {
         const timer = window.setInterval(() => setNow(Date.now()), 1000);
         return () => window.clearInterval(timer);
     }, [isOpen]);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        if (challenge) codeInput.current?.focus();
+        else requestInput.current?.focus();
+    }, [isOpen, challenge]);
 
     const phase = challenge ? "confirm" : "request";
     const retrySeconds = Math.max(0, Math.ceil((retryUntil[phase] - now) / 1000));
@@ -162,137 +171,142 @@ export function EmailChangeForm() {
         }
     }
 
-    if (!user?.emailVerified) {
-        return <p className="mt-2 text-sm text-muted-foreground">Verify your current email before changing it.</p>;
-    }
+    if (!user) return null;
 
-    if (!isOpen) {
-        return (
-            <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-3"
-                onClick={() => {
-                    setNow(Date.now());
-                    setIsOpen(true);
-                }}
-            >
-                Change email
-            </Button>
-        );
-    }
+    const expanded = isOpen && user.emailVerified;
 
     return (
-        <form
-            aria-label="Change email"
-            noValidate
-            onSubmit={handleSubmit}
-            className="mt-4 space-y-4 rounded-lg border p-4"
+        <ProfileField
+            label="Email address"
+            value={user.email}
+            detail={
+                <p className={user.emailVerified ? "text-sm text-success-foreground" : "text-sm text-muted-foreground"}>
+                    {user.emailVerified ? "Verified" : "Verify your current email before changing it."}
+                </p>
+            }
+            actionLabel="Change email"
+            expanded={expanded}
+            panelId="email-change-editor"
+            onOpen={user.emailVerified ? () => {
+                setNow(Date.now());
+                setIsOpen(true);
+            } : undefined}
         >
-            {challenge ? (
-                <>
-                    <div className="space-y-1">
-                        <h2 className="font-medium">Verify your new email</h2>
-                        <p className="break-words text-sm text-muted-foreground">
-                            Enter the six-digit code sent to {challenge.newEmail}.
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                            {isExpired
-                                ? "The code has expired. Start over to request a new one."
-                                : `Code expires in ${Math.floor(remainingSeconds / 60)}:${String(remainingSeconds % 60).padStart(2, "0")}.`}
-                        </p>
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="email-change-code">Verification code</Label>
-                        <Input
-                            id="email-change-code"
-                            name="code"
-                            type="text"
-                            inputMode="numeric"
-                            autoComplete="one-time-code"
-                            pattern="[0-9]{6}"
-                            maxLength={6}
-                            required
-                            value={code}
-                            disabled={isSubmitting || isExpired || confirmationBlocked}
-                            aria-invalid={feedback?.field === "code"}
-                            aria-describedby={feedback?.field === "code" ? "email-change-error" : undefined}
-                            onChange={(event) => setCode(event.target.value)}
-                        />
-                    </div>
-                </>
-            ) : (
-                <>
-                    <div className="space-y-1">
-                        <h2 className="font-medium">Change your email</h2>
-                        <p className="text-sm text-muted-foreground">
-                            Confirm your password to request a code. All sessions will be signed out after verification.
-                        </p>
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="email-change-new-email">New email</Label>
-                        <Input
-                            id="email-change-new-email"
-                            name="newEmail"
-                            type="email"
-                            autoComplete="email"
-                            maxLength={254}
-                            required
-                            value={newEmail}
-                            disabled={isSubmitting}
-                            aria-invalid={feedback?.field === "newEmail"}
-                            aria-describedby={feedback?.field === "newEmail" ? "email-change-error" : undefined}
-                            onChange={(event) => setNewEmail(event.target.value)}
-                        />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="email-change-password">Current password</Label>
-                        <Input
-                            id="email-change-password"
-                            name="currentPassword"
-                            type="password"
-                            autoComplete="current-password"
-                            required
-                            value={currentPassword}
-                            disabled={isSubmitting}
-                            aria-invalid={feedback?.field === "currentPassword"}
-                            aria-describedby={feedback?.field === "currentPassword" ? "email-change-error" : undefined}
-                            onChange={(event) => setCurrentPassword(event.target.value)}
-                        />
-                    </div>
-                </>
-            )}
-
-            {feedback && (
-                <p id="email-change-error" role="alert" className="text-sm text-destructive">
-                    {feedback.message}
-                </p>
-            )}
-            {retrySeconds > 0 && (
-                <p className="text-sm text-muted-foreground">
-                    Try again in {Math.floor(retrySeconds / 60)}:{String(retrySeconds % 60).padStart(2, "0")}.
-                </p>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-                <Button
-                    type="submit"
-                    disabled={isSubmitting || retrySeconds > 0 || isExpired || confirmationBlocked}
+            {expanded && (
+                <form
+                    id="email-change-editor"
+                    aria-label="Change email"
+                    noValidate
+                    onSubmit={handleSubmit}
+                    className="space-y-4 rounded-lg border bg-muted/30 p-3 sm:p-4"
                 >
-                    {challenge
-                        ? isSubmitting ? "Verifying..." : "Confirm email change"
-                        : isSubmitting ? "Sending..." : "Send verification code"}
-                </Button>
-                {challenge && !feedback?.outcomeUnknown && (
-                    <Button type="button" variant="outline" disabled={isSubmitting} onClick={startOver}>
-                        Start over
-                    </Button>
-                )}
-                <Button type="button" variant="ghost" disabled={isSubmitting} onClick={resetForm}>
-                    Cancel
-                </Button>
-            </div>
-        </form>
+                    {challenge ? (
+                        <>
+                            <div className="space-y-1">
+                                <h3 className="font-medium">Verify your new email</h3>
+                                <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                                    Enter the six-digit code sent to {challenge.newEmail}.
+                                </p>
+                                <p className="text-sm text-muted-foreground">
+                                    {isExpired
+                                        ? "The code has expired. Start over to request a new one."
+                                        : `Code expires in ${Math.floor(remainingSeconds / 60)}:${String(remainingSeconds % 60).padStart(2, "0")}.`}
+                                </p>
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="email-change-code">Verification code</Label>
+                                <Input
+                                    ref={codeInput}
+                                    id="email-change-code"
+                                    name="code"
+                                    type="text"
+                                    inputMode="numeric"
+                                    autoComplete="one-time-code"
+                                    pattern="[0-9]{6}"
+                                    maxLength={6}
+                                    required
+                                    value={code}
+                                    disabled={isSubmitting || isExpired || confirmationBlocked}
+                                    aria-invalid={feedback?.field === "code"}
+                                    aria-describedby={feedback?.field === "code" ? "email-change-error" : undefined}
+                                    onChange={(event) => setCode(event.target.value)}
+                                />
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <div className="space-y-1">
+                                <h3 className="font-medium">Change your email</h3>
+                                <p className="text-sm text-muted-foreground">
+                                    Confirm your password to request a code. All sessions will be signed out after verification.
+                                </p>
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="email-change-new-email">New email</Label>
+                                <Input
+                                    ref={requestInput}
+                                    id="email-change-new-email"
+                                    name="newEmail"
+                                    type="email"
+                                    autoComplete="email"
+                                    maxLength={254}
+                                    required
+                                    value={newEmail}
+                                    disabled={isSubmitting}
+                                    aria-invalid={feedback?.field === "newEmail"}
+                                    aria-describedby={feedback?.field === "newEmail" ? "email-change-error" : undefined}
+                                    onChange={(event) => setNewEmail(event.target.value)}
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="email-change-password">Current password</Label>
+                                <Input
+                                    id="email-change-password"
+                                    name="currentPassword"
+                                    type="password"
+                                    autoComplete="current-password"
+                                    required
+                                    value={currentPassword}
+                                    disabled={isSubmitting}
+                                    aria-invalid={feedback?.field === "currentPassword"}
+                                    aria-describedby={feedback?.field === "currentPassword" ? "email-change-error" : undefined}
+                                    onChange={(event) => setCurrentPassword(event.target.value)}
+                                />
+                            </div>
+                        </>
+                    )}
+
+                    {feedback && (
+                        <p id="email-change-error" role="alert" className="text-sm text-destructive">
+                            {feedback.message}
+                        </p>
+                    )}
+                    {retrySeconds > 0 && (
+                        <p className="text-sm text-muted-foreground">
+                            Try again in {Math.floor(retrySeconds / 60)}:{String(retrySeconds % 60).padStart(2, "0")}.
+                        </p>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            type="submit"
+                            disabled={isSubmitting || retrySeconds > 0 || isExpired || confirmationBlocked}
+                        >
+                            {challenge
+                                ? isSubmitting ? "Verifying..." : "Confirm email change"
+                                : isSubmitting ? "Sending..." : "Send verification code"}
+                        </Button>
+                        {challenge && !feedback?.outcomeUnknown && (
+                            <Button type="button" variant="outline" disabled={isSubmitting} onClick={startOver}>
+                                Start over
+                            </Button>
+                        )}
+                        <Button type="button" variant="ghost" disabled={isSubmitting} onClick={() => { if (!submitting.current) resetForm(); }}>
+                            Cancel
+                        </Button>
+                    </div>
+                </form>
+            )}
+        </ProfileField>
     );
 }
