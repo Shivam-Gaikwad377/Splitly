@@ -1,5 +1,10 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/hooks/use-auth";
+import { Button } from "@/components/ui/button";
+import { deleteMyAccount } from "../users-api";
+import { useNavigate } from "react-router";
+import { useState } from "react";
+import { toast } from "sonner";
 
 import { EmailChangeForm } from "../components/email-change-form";
 import { PhoneChangeForm } from "../components/phone-change-form";
@@ -7,9 +12,25 @@ import { ProfileHeader } from "../components/profile-header";
 import { ProfileNameForm } from "../components/profile-name-form";
 
 export function ProfilePage() {
-    const { user, accessToken } = useAuth();
+    const { user, accessToken, clearSession } = useAuth();
+    const navigate = useNavigate();
+    const [deleting, setDeleting] = useState(false);
 
     if (!user || !accessToken) return null;
+
+    async function handleDelete(): Promise<void> {
+        if (!accessToken || deleting || !window.confirm("Permanently delete your Splitly account, contacts, groups and expenses? This cannot be undone.")) return;
+        setDeleting(true);
+        try {
+            await deleteMyAccount(accessToken);
+            clearSession();
+            navigate("/login", { replace: true });
+        } catch {
+            toast.error("Unable to delete your account. Please try again.");
+        } finally {
+            setDeleting(false);
+        }
+    }
 
     return (
         <section className="mx-auto w-full min-w-0 max-w-3xl space-y-5 sm:space-y-6">
@@ -22,6 +43,13 @@ export function ProfilePage() {
                 </p>
             </header>
 
+            <section className="space-y-3 rounded-lg border border-destructive/30 bg-card p-5">
+                <h2 className="font-semibold">Delete account</h2>
+                <p className="text-sm text-muted-foreground">Permanently remove your account and its data.</p>
+                <Button type="button" variant="destructive" disabled={deleting} onClick={() => void handleDelete()}>
+                    {deleting ? "Deleting…" : "Delete account"}
+                </Button>
+            </section>
             <ProfileHeader user={user} />
 
             <Card key={user.id}>
