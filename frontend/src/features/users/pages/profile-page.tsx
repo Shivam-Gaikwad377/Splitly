@@ -6,11 +6,14 @@ import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { updateMyProfile } from "../users-api";
+import { updateMyProfile, deleteMyAccount } from "../users-api";
+import { useNavigate } from "react-router";
 import { EmailChangeForm } from "../components/email-change-form";
 
 export function ProfilePage() {
-    const { user, accessToken, updateUser } = useAuth();
+    const { user, accessToken, updateUser, clearSession } = useAuth();
+    const navigate = useNavigate();
+    const [deleting, setDeleting] = useState(false);
 
     const [draftName, setDraftName] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
@@ -51,6 +54,20 @@ export function ProfilePage() {
             toast.error("Unable to update profile. Please try again.");
         } finally {
             setIsSaving(false);
+        }
+    }
+
+    async function handleDelete(): Promise<void> {
+        if (!accessToken || deleting || !window.confirm("Permanently delete your Splitly account, contacts, groups and expenses? This cannot be undone.")) return;
+        setDeleting(true);
+        try {
+            await deleteMyAccount(accessToken);
+            clearSession();
+            navigate("/login", { replace: true });
+        } catch {
+            toast.error("Unable to delete your account. Please try again.");
+        } finally {
+            setDeleting(false);
         }
     }
 
@@ -122,6 +139,13 @@ export function ProfilePage() {
                     </dd>
                 </div>
             </dl>
+            <section className="space-y-3 rounded-lg border border-destructive/30 bg-card p-5">
+                <h2 className="font-semibold">Delete account</h2>
+                <p className="text-sm text-muted-foreground">Permanently remove your account and its data.</p>
+                <Button type="button" variant="destructive" disabled={deleting || isSaving} onClick={() => void handleDelete()}>
+                    {deleting ? "Deleting…" : "Delete account"}
+                </Button>
+            </section>
         </section>
     );
 }

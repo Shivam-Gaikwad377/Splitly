@@ -110,6 +110,11 @@ jobs:
             --set=ON_ERROR_STOP=1 \
             --file=docs/database/schema.sql
 
+      - name: Apply MVP migration
+        env:
+          PGPASSWORD: postgres
+        run: psql --host=127.0.0.1 --port=5432 --username=postgres --dbname=splitly_test --set=ON_ERROR_STOP=1 --file=src/db/migrations/20261225_01_mvp_expenses.sql
+
       - name: Run integration tests with coverage
         run: npm run test:coverage
 
